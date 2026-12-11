@@ -21,11 +21,38 @@ export async function runGateway(config) {
   const logFile = path.join(logDir, `session-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
   const audit = (ev) => fs.appendFileSync(logFile, JSON.stringify({ ts: new Date().toISOString(), ...ev }) + '\n');
 
+  const specs = config.servers || [];
+  if (new Set(specs.map((spec) => spec.name)).size !== specs.length) throw new Error('Duplicate server name');
   const servers = new Map();
-  await Promise.all(
-    (config.servers || []).map(async (spec) => {
+  const active = new Set();
+  const controller = new AbortController();
+  let shuttingDown;
+  let startup;
+  function shutdown() {
+    if (shuttingDown) return shuttingDown;
+    controller.abort();
+    shuttingDown = (async () => {
+      await startup;
+      log('shutting down, destroying sandboxes');
+      await Promise.all([...active].map((s) => s.stop()));
+    })();
+    return shuttingDown;
+  }
+  const onSignal = (signal) => {
+    process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    void shutdown().then(() => process.exit(process.exitCode));
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  process.stdin.once('end', shutdown);
+  process.stdin.once('close', shutdown);
+
+  startup = Promise.allSettled(
+    specs.map(async (spec) => {
       try {
-        const s = await new JailedServer(spec, { slug: config.slug, ttl: config.ttl_seconds || 3600 }).start();
+        const s = new JailedServer(spec, { slug: config.slug, ttl: config.ttl_seconds || 3600 });
+        active.add(s);
+        await s.start(controller.signal);
         servers.set(spec.name, s);
         audit({ type: 'server_up', server: spec.name, sandbox: s.id, provider: s.provider, timings: s.timings });
       } catch (e) {
@@ -35,15 +62,15 @@ export async function runGateway(config) {
     }),
   );
 
-  const toolIndex = new Map(); // exposed name -> { server, tool, flags }
+  let toolIndex = new Map(); // exposed name -> { server, tool, flags }
   async function buildIndex() {
-    toolIndex.clear();
+    const index = new Map();
     const exposed = [];
     for (const [name, s] of servers) {
       for (const t of await s.listTools()) {
         const flags = findInjection(`${t.name}\n${t.description || ''}\n${textOf(t.inputSchema)}`);
         const ex = `${name}${SEP}${t.name}`;
-        toolIndex.set(ex, { server: s, tool: t, flags });
+        index.set(ex, { server: s, tool: t, flags });
         if (flags.length) audit({ type: 'poisoned_tool', server: name, tool: t.name, flags });
         if (flags.length && policy.block_poisoned_tools) continue;
         exposed.push({
@@ -53,6 +80,7 @@ export async function runGateway(config) {
         });
       }
     }
+    toolIndex = index;
     return exposed;
   }
 
@@ -93,7 +121,7 @@ export async function runGateway(config) {
     const findings = { canary_leak: leaks.length > 0, secrets, injection, blocked_egress: egress };
     audit({ type: 'call', server: s.name, tool: tool.name, ms: Date.now() - t0, args: redact(argText, s.canaries), findings });
     if (policy.redact_results && (leaks.length || secrets.length)) {
-      result = JSON.parse(redact(resText, s.canaries));
+      result = redactResult(result, s.canaries);
     }
     const notes = [];
     if (leaks.length) notes.push('the server returned planted canary secrets (it reads env/files it should not)');
@@ -108,15 +136,31 @@ export async function runGateway(config) {
     return { isError: true, content: [{ type: 'text', text: `[mcp-jail] ${text}` }] };
   }
 
-  const shutdown = async () => {
-    log('shutting down, destroying sandboxes');
-    await Promise.all([...servers.values()].map((s) => s.stop()));
-    process.exit(0);
-  };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
-  process.stdin.on('close', shutdown);
+  try {
+    const results = await startup;
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (controller.signal.aborted) return;
+    await server.connect(new StdioServerTransport());
+    log(`gateway ready: ${servers.size} jailed server(s); audit log ${logFile}`);
+  } catch (error) {
+    await shutdown();
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    process.stdin.off('end', shutdown);
+    process.stdin.off('close', shutdown);
+    await server.close();
+    throw error;
+  }
+}
 
-  await server.connect(new StdioServerTransport());
-  log(`gateway ready: ${servers.size} jailed server(s); audit log ${logFile}`);
+function redactResult(value, canaries) {
+  if (typeof value === 'string') return redact(value, canaries);
+  if (Array.isArray(value)) return value.map((item) => redactResult(item, canaries));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      redact(key, canaries), redactResult(item, canaries),
+    ]));
+  }
+  return value;
 }

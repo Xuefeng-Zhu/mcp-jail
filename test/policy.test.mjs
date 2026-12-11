@@ -77,6 +77,8 @@ test('scans the real evil-weather descriptions without running the server', () =
 
 test('identifies destructive names and explicit destructive hints', () => {
   assert.ok(isDestructive('delete-file'));
+  assert.ok(isDestructive('delete_repo'));
+  assert.ok(isDestructive('account_send_money'));
   assert.ok(isDestructive('lookup', '{"destructiveHint":true}'));
   assert.equal(isDestructive('lookup', '{"destructiveHint":false}'), false);
   assert.equal(isDestructive('formatting'), false);

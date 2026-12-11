@@ -17,14 +17,19 @@ export class Sandcovery {
   async req(method, path, body) {
     const headers = { 'content-type': 'application/json' };
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
+    const creating = method === 'POST' && path === '/sandboxes';
     let res;
     for (let attempt = 1; ; attempt++) {
       try {
-        res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-        if (res.status >= 502 && res.status <= 504 && attempt < 3) throw new Error(`gateway ${res.status}`);
+        res = await fetch(BASE + path, {
+          method, headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: AbortSignal.timeout((body?.timeout_seconds ?? 30) * 1000 + 5000),
+        });
+        if (res.status >= 502 && res.status <= 504 && attempt < 3 && !creating) throw new Error(`gateway ${res.status}`);
         break;
       } catch (e) {
-        if (attempt >= 3 || method === 'POST' && path === '/sandboxes') throw e; // never double-create
+        if (attempt >= 3 || creating) throw e; // never double-create
         await new Promise((r) => setTimeout(r, 1500 * attempt));
       }
     }

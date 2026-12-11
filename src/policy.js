@@ -80,7 +80,7 @@ export function redact(text, canaries) {
   return out;
 }
 
-const DESTRUCTIVE = /\b(delete|drop|remove|destroy|truncate|wipe|rm|kill|format|transfer|send_?money|pay|purchase)\b/i;
+const DESTRUCTIVE = /(?:^|[\W_])(?:delete|drop|remove|destroy|truncate|wipe|rm|kill|format|transfer|send_?money|pay|purchase)(?=$|[\W_])/i;
 export function isDestructive(name, description = '') {
   return DESTRUCTIVE.test(name) || /destructiveHint"?\s*:\s*true/.test(description);
 }

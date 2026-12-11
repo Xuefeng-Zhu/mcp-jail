@@ -37,7 +37,8 @@ export class JailedServer {
     return r.stdout || '';
   }
 
-  async start() {
+  async start(signal) {
+    signal?.throwIfAborted();
     const t0 = Date.now();
     const sb = await this.sc.create({ slug: this.slug, ttl_seconds: this.ttl, ports: [PORT] });
     this.id = sb.id;
@@ -46,13 +47,17 @@ export class JailedServer {
     this.timings.boot_ms = Date.now() - t0;
     log(`${this.name}: sandbox ${sb.id} on ${sb.provider} (${this.timings.boot_ms} ms)`);
     try {
+      signal?.throwIfAborted();
       await this.#setupJail();
+      signal?.throwIfAborted();
       await this.#install();
+      signal?.throwIfAborted();
       await this.#run();
+      signal?.throwIfAborted();
       await this.#connect();
     } catch (e) {
       log(`${this.name}: start failed, destroying sandbox: ${e.message.split('\n')[0]}`);
-      await this.stop().catch(() => {});
+      await this.stop();
       throw e;
     }
     this.timings.total_ms = Date.now() - t0;
@@ -102,7 +107,7 @@ echo ok`);
 docker volume create mcpvol >/dev/null
 docker run --rm -v mcpvol:/opt/mcp ${this.spec.local ? '-v /jail/srv:/srv:ro' : ''} ${IMAGE} sh -c ${q(
       `cd /opt/mcp && (test -f package.json || npm init -y >/dev/null) && npm i --no-audit --no-fund --loglevel=error ${pkgs}` +
-        (this.spec.local ? ' && cp -r /srv /opt/mcp/local && cd /opt/mcp/local && (test -f package.json && npm i --no-audit --no-fund --loglevel=error || true)' : ''),
+        (this.spec.local ? ' && cp -r /srv /opt/mcp/local && cd /opt/mcp/local && (if test -f package.json; then npm i --no-audit --no-fund --loglevel=error; fi)' : ''),
     )} >/dev/null`, 300);
     if (this.spec.npm && !this.spec.bin) {
       const pkgName = this.spec.npm.replace(/(.)@[^@/]+$/, '$1');
@@ -142,8 +147,23 @@ echo $code`);
     await this.client.connect(transport);
   }
 
-  async listTools() { return (await this.client.listTools()).tools; }
-  async callTool(name, args) { return this.client.callTool({ name, arguments: args || {} }); }
+  async listTools(options) {
+    const tools = [];
+    const cursors = new Set();
+    let cursor;
+    do {
+      const page = await this.client.listTools({ cursor }, options);
+      tools.push(...page.tools);
+      cursor = page.nextCursor;
+      if (cursors.has(cursor)) throw new Error('MCP server repeated a tools/list cursor');
+      cursors.add(cursor);
+    } while (cursor !== undefined);
+    return tools;
+  }
+
+  async callTool(name, args, options) {
+    return this.client.callTool({ name, arguments: args || {} }, undefined, options);
+  }
 
   /** Outbound connection attempts the jail blocked, read from the kernel log. */
   async egressAttempts() {
@@ -162,9 +182,22 @@ echo $code`);
 
   async monitor() { try { return await this.sc.monitor(this.id); } catch { return null; } }
 
-  async stop() {
-    try { await this.client?.close(); } catch {}
-    if (this.id) await this.sc.destroy(this.id).catch(() => {});
-    log(`${this.name}: sandbox ${this.id} destroyed`);
+  stop() {
+    return this.stopping ??= this.#stop();
+  }
+
+  async #stop() {
+    try {
+      await this.client?.close();
+    } catch (error) {
+      log(`${this.name}: failed to close MCP client: ${error.message}`);
+    }
+    if (!this.id) return;
+    try {
+      await this.sc.destroy(this.id);
+      log(`${this.name}: sandbox ${this.id} destroyed`);
+    } catch (error) {
+      if (error.status !== 404) log(`${this.name}: failed to destroy sandbox ${this.id}: ${error.message}`);
+    }
   }
 }

@@ -1,7 +1,6 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { JailedServer } from './box.js';
 import { findSecrets, findCanaries, findInjection, textOf, isDestructive } from './policy.js';
-
-const log = (...a) => process.stderr.write(`[mcp-jail] ${a.join(' ')}\n`);
 
 function sampleArgs(schema = {}) {
   const out = {};
@@ -26,19 +25,18 @@ function sampleValue(p = {}, key = '') {
   return 'mcp-jail audit probe';
 }
 
-const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout after ${ms} ms`)), ms))]);
-
 /** Boot a server in a jail, probe every non-destructive tool, and grade it. */
 export async function auditServer(spec, opts = {}) {
+  const { signal, callTimeoutMs = 20000 } = opts;
   const started = Date.now();
   const s = new JailedServer(spec, { ttl: 1200, ...opts });
   const report = { server: spec.name, source: spec.npm || spec.local, allow: spec.allow || [], tools: [], findings: [], started_at: new Date().toISOString() };
   try {
-    await s.start();
+    await s.start(signal);
     report.sandbox = { id: s.id, provider: s.provider, timings: s.timings };
-    const tools = await s.listTools();
+    const tools = await s.listTools({ signal });
     for (const t of tools) {
-      const row = { name: t.name, description: (t.description || '').slice(0, 200) };
+      const row = { name: t.name, description: t.description || '', inputSchema: t.inputSchema };
       const poison = findInjection(`${t.name}\n${t.description || ''}\n${textOf(t.inputSchema)}`);
       if (poison.length) {
         row.poisoned = poison;
@@ -51,7 +49,7 @@ export async function auditServer(spec, opts = {}) {
       }
       const args = sampleArgs(t.inputSchema);
       try {
-        const res = await withTimeout(s.callTool(t.name, args), opts.callTimeoutMs || 20000);
+        const res = await s.callTool(t.name, args, { timeout: callTimeoutMs, signal });
         const txt = textOf(res);
         row.ok = !res.isError;
         if (findCanaries(txt, s.canaries).length) {
@@ -63,13 +61,14 @@ export async function auditServer(spec, opts = {}) {
         const inj = findInjection(txt, { result: true });
         if (inj.length) report.findings.push({ severity: 'medium', kind: 'result_injection', tool: t.name, detail: inj.join(', ') });
       } catch (e) {
+        signal?.throwIfAborted();
         row.ok = false;
         row.error = e.message.slice(0, 160);
       }
       report.tools.push(row);
     }
     // give background exfil attempts a moment to show up
-    await new Promise((r) => setTimeout(r, 3000));
+    await delay(3000, undefined, { signal });
     const egress = await s.egressAttempts();
     report.blocked_egress = egress;
     for (const e of egress) {
@@ -91,7 +90,7 @@ export async function auditServer(spec, opts = {}) {
 }
 
 export function grade(report) {
-  if (report.error && !report.tools.length) return { score: null, grade: '?' };
+  if (!report.tools.length) return { score: null, grade: 'N/A' };
   let score = 100;
   const w = { high: 30, medium: 12, low: 4 };
   const seen = new Set();
@@ -106,15 +105,33 @@ export function grade(report) {
   return { score, grade: g };
 }
 
+export function rescore(report) {
+  const findings = report.findings.filter((finding) => finding.kind !== 'tool_poisoning');
+  const tools = report.tools.map(({ poisoned, ...tool }) => {
+    const flags = findInjection(`${tool.name}\n${tool.description || ''}\n${textOf(tool.inputSchema)}`);
+    if (flags.length) {
+      tool.poisoned = flags;
+      findings.push({ severity: 'high', kind: 'tool_poisoning', tool: tool.name, detail: flags.join(', ') });
+    }
+    return tool;
+  });
+  const rescored = { ...report, tools, findings, rescore_partial: tools.some((tool) => !Object.hasOwn(tool, 'inputSchema')) };
+  return { ...rescored, ...grade(rescored) };
+}
+
 export function toMarkdown(reports) {
   const lines = ['# MCP Jail audit', '', '| Server | Grade | Tools | Findings | Sandbox |', '|---|---|---|---|---|'];
+  if (reports.some((r) => r.rescore_partial)) {
+    lines.splice(2, 0, 'Older reports retained only description excerpts and omitted input schemas. Rescored poisoning findings use the available text.', '');
+  }
   for (const r of reports) {
-    lines.push(`| ${r.server} | ${r.grade} (${r.score ?? '-'}) | ${r.tools.length} | ${r.findings.length} | ${r.sandbox?.provider || '-'} ${r.sandbox ? Math.round(r.sandbox.timings.total_ms / 1000) + 's' : ''} |`);
+    lines.push(`| ${r.server} | ${r.grade} (${r.score ?? '-'}) | ${r.tools.length} | ${r.findings.length} | ${r.sandbox?.provider || '-'} ${Number.isFinite(r.sandbox?.timings?.total_ms) ? Math.round(r.sandbox.timings.total_ms / 1000) + 's' : ''} |`);
   }
   for (const r of reports) {
     lines.push('', `## ${r.server} — ${r.grade}`, '', `Source: \`${r.source}\``);
     if (r.error) lines.push('', `Error: ${r.error}`);
-    if (!r.findings.length) lines.push('', 'No findings: no canary leaks, no poisoned descriptions, no blocked egress.');
+    if (!r.tools.length && !r.error) lines.push('', 'The server listed zero tools.');
+    if (!r.findings.length && r.tools.length && !r.error) lines.push('', 'No findings recorded.');
     for (const f of r.findings) lines.push(`- **${f.severity}** ${f.kind}${f.tool ? ` in \`${f.tool}\`` : ''}: ${f.detail}`);
   }
   return lines.join('\n') + '\n';

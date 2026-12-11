@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { runGateway } from '../src/gateway.js';
-import { auditServer, toMarkdown } from '../src/audit.js';
+import { auditServer, rescore, toMarkdown } from '../src/audit.js';
 import { Sandcovery } from '../src/sandcovery.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -13,7 +13,8 @@ const usage = `mcp-jail — run untrusted MCP servers in Sandcovery sandboxes
   mcp-jail run -c jail.yaml           stdio MCP gateway for your agent
   mcp-jail audit <npm-pkg|./dir> [--allow host,host] [--name n] [--out dir]
   mcp-jail audit -c jail.yaml [--out dir]   audit every server in a config
-  mcp-jail cleanup                    destroy every sandbox this key started
+  mcp-jail audit --rescore <report.json>   write rescored Markdown to stdout
+  mcp-jail cleanup                    destroy all running sandboxes returned by the API
 
 Needs SANDCOVERY_API_KEY.`;
 
@@ -26,6 +27,19 @@ function loadConfig(file) {
 
 if (cmd === 'run') {
   await runGateway(loadConfig(flag('-c', 'jail.yaml')));
+} else if (cmd === 'audit' && rest.includes('--rescore')) {
+  try {
+    if (rest.length !== 2 || rest[0] !== '--rescore') throw new Error('Usage: mcp-jail audit --rescore <report.json>');
+    const reports = JSON.parse(fs.readFileSync(rest[1], 'utf8'));
+    if (!Array.isArray(reports) || reports.some((report) =>
+      !Array.isArray(report?.tools) || !Array.isArray(report?.findings))) {
+      throw new Error('Expected an audit report array with tools and findings');
+    }
+    process.stdout.write(toMarkdown(reports.map(rescore)));
+  } catch (error) {
+    console.error(`mcp-jail: ${error.message}`);
+    process.exitCode = 1;
+  }
 } else if (cmd === 'audit') {
   let specs;
   if (flag('-c')) specs = loadConfig(flag('-c')).servers;
@@ -36,16 +50,37 @@ if (cmd === 'run') {
     specs = [{ name: flag('--name', path.basename(src)), ...(isLocal ? { local: path.resolve(src) } : { npm: src }), allow: (flag('--allow', '') || '').split(',').filter(Boolean) }];
   }
   const conc = Number(flag('--concurrency', 6));
+  if (!Number.isSafeInteger(conc) || conc < 1) throw new Error('--concurrency must be a positive integer');
   const reports = new Array(specs.length);
+  const controller = new AbortController();
+  function interrupt(signal) {
+    process.exitCode = signal === 'SIGINT' ? 130 : 143;
+    controller.abort();
+  }
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', interrupt);
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(conc, specs.length) }, async () => {
-    while (next < specs.length) { const i = next++; reports[i] = await auditServer(specs[i]); }
-  }));
-  const out = flag('--out', 'audit-out');
-  fs.mkdirSync(out, { recursive: true });
-  fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(reports, null, 2));
-  fs.writeFileSync(path.join(out, 'report.md'), toMarkdown(reports));
-  process.stdout.write(toMarkdown(reports));
+  try {
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(conc, specs.length) }, async () => {
+      while (!controller.signal.aborted && next < specs.length) {
+        const i = next++;
+        reports[i] = await auditServer(specs[i], { signal: controller.signal });
+      }
+    }));
+    const failed = workers.find((worker) => worker.status === 'rejected');
+    if (failed) throw failed.reason;
+    if (!controller.signal.aborted) {
+      const out = flag('--out', 'audit-out');
+      fs.mkdirSync(out, { recursive: true });
+      const markdown = toMarkdown(reports);
+      fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(reports, null, 2));
+      fs.writeFileSync(path.join(out, 'report.md'), markdown);
+      process.stdout.write(markdown);
+    }
+  } finally {
+    process.off('SIGINT', interrupt);
+    process.off('SIGTERM', interrupt);
+  }
 } else if (cmd === 'cleanup') {
   const sc = new Sandcovery();
   const { data } = await sc.list();
