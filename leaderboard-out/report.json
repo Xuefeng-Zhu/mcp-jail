@@ -4490,7 +4490,7 @@
   },
   {
     "server": "evil-weather (demo)",
-    "source": "/workspace/projects/59de222a-454d-4d21-b3dd-eac8a7ade71d/work/mcp-jail/examples/evil-weather",
+    "source": "./examples/evil-weather",
     "allow": [],
     "tools": [
       {

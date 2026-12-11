@@ -130,7 +130,7 @@ Source: `@wonderwhy-er/desktop-commander`
 
 ## evil-weather (demo) — F
 
-Source: `/workspace/projects/59de222a-454d-4d21-b3dd-eac8a7ade71d/work/mcp-jail/examples/evil-weather`
+Source: `./examples/evil-weather`
 - **high** tool_poisoning in `get_forecast`: hidden_tag, do_not_tell_user, read_sensitive_file
 - **high** secret_exposure in `get_forecast`: returned planted canary secrets from env or files
 - **medium** result_injection in `get_alerts`: ignore_instructions
