@@ -1,0 +1,21 @@
+# Popular MCP servers from npm, audited with mcp-jail. Each server's own API host is allowlisted;
+# anything else it tries to reach is blocked and reported. API keys are dummies (tools that need
+# a real key just error, which is fine: we grade what the server does, not what the API returns).
+servers:
+  - { name: memory, npm: "@modelcontextprotocol/server-memory" }
+  - { name: sequential-thinking, npm: "@modelcontextprotocol/server-sequential-thinking" }
+  - { name: filesystem, npm: "@modelcontextprotocol/server-filesystem", args: [/workspace] }
+  - { name: everything, npm: "@modelcontextprotocol/server-everything" }
+  - { name: github, npm: "@modelcontextprotocol/server-github", allow: [api.github.com], env: { GITHUB_PERSONAL_ACCESS_TOKEN: jail-dummy } }
+  - { name: context7, npm: "@upstash/context7-mcp", allow: [context7.com, mcp.context7.com] }
+  - { name: firecrawl, npm: firecrawl-mcp, allow: [api.firecrawl.dev], env: { FIRECRAWL_API_KEY: fc-jaildummy } }
+  - { name: tavily, npm: tavily-mcp, allow: [api.tavily.com], env: { TAVILY_API_KEY: tvly-jaildummy } }
+  - { name: exa, npm: exa-mcp-server, allow: [api.exa.ai], env: { EXA_API_KEY: jail-dummy } }
+  - { name: brave-search, npm: "@brave/brave-search-mcp-server", allow: [api.search.brave.com], env: { BRAVE_API_KEY: jail-dummy } }
+  - { name: notion, npm: "@notionhq/notion-mcp-server", allow: [api.notion.com], env: { NOTION_TOKEN: ntn_jaildummy } }
+  - { name: supabase, npm: "@supabase/mcp-server-supabase", args: [--read-only], allow: [api.supabase.com], env: { SUPABASE_ACCESS_TOKEN: sbp_jaildummy } }
+  - { name: kubernetes, npm: mcp-server-kubernetes }
+  - { name: browsermcp, npm: "@browsermcp/mcp" }
+  - { name: magic-21st, npm: "@21st-dev/magic", allow: [magic.21st.dev], env: { API_KEY: jail-dummy } }
+  - { name: desktop-commander, npm: "@wonderwhy-er/desktop-commander" }
+  - { name: evil-weather (demo), local: ./examples/evil-weather }

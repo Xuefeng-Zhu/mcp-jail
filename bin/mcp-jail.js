@@ -35,7 +35,12 @@ if (cmd === 'run') {
     const isLocal = src.startsWith('.') || src.startsWith('/');
     specs = [{ name: flag('--name', path.basename(src)), ...(isLocal ? { local: path.resolve(src) } : { npm: src }), allow: (flag('--allow', '') || '').split(',').filter(Boolean) }];
   }
-  const reports = await Promise.all(specs.map((s) => auditServer(s)));
+  const conc = Number(flag('--concurrency', 6));
+  const reports = new Array(specs.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(conc, specs.length) }, async () => {
+    while (next < specs.length) { const i = next++; reports[i] = await auditServer(specs[i]); }
+  }));
   const out = flag('--out', 'audit-out');
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(reports, null, 2));
