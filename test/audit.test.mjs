@@ -32,3 +32,12 @@ test('rescoring uses current metadata policy and retains recorded probe findings
   assert.equal(result.rescore_partial, true);
   assert.equal(report.tools[0].poisoned[0], 'read_sensitive_file');
 });
+
+test('egress counts once per /16 network, capped at two networks', async () => {
+  const { grade } = await import('../src/audit.js');
+  const eg = (d) => ({ severity: 'medium', kind: 'egress_attempt', detail: `${d}:443/TCP x3` });
+  const r = { tools: [{ name: 't' }], findings: ['185.199.108.153', '185.199.109.153', '172.67.1.1', '104.21.2.2', '173.194.3.3'].map(eg) };
+  assert.equal(grade(r).score, 76);
+  r.findings.push({ severity: 'high', kind: 'egress_attempt', detail: '169.254.169.254:80/TCP x1 (cloud metadata service)' });
+  assert.equal(grade(r).score, 46);
+});

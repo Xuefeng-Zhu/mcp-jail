@@ -89,14 +89,24 @@ export async function auditServer(spec, opts = {}) {
   return report;
 }
 
+function egressNet(detail = '') {
+  const m = String(detail).match(/^(\d+)\.(\d+)\./);
+  return m ? `${m[1]}.${m[2]}` : String(detail).split(':')[0];
+}
+
 export function grade(report) {
   if (!report.tools.length) return { score: null, grade: 'N/A' };
   let score = 100;
   const w = { high: 30, medium: 12, low: 4 };
   const seen = new Set();
   for (const f of report.findings) {
-    const key = `${f.kind}:${f.tool || f.detail}`;
+    // Unexpected egress counts once per destination network (/16), so one CDN
+    // or telemetry host with many IPs is a single finding; capped at 2 networks.
+    const key = f.kind === 'egress_attempt' && f.severity !== 'high'
+      ? `egress:${egressNet(f.detail)}`
+      : `${f.kind}:${f.tool || f.detail}`;
     if (seen.has(key)) continue;
+    if (key.startsWith('egress:') && [...seen].filter((k) => k.startsWith('egress:')).length >= 2) { seen.add(key); continue; }
     seen.add(key);
     score -= w[f.severity] || 5;
   }
