@@ -1,0 +1,6 @@
+ttl_seconds: 1200
+servers:
+  - name: everything
+    npm: "@modelcontextprotocol/server-everything"
+  - name: weather
+    local: ../examples/evil-weather

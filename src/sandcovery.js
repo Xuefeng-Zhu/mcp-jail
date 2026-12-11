@@ -17,7 +17,17 @@ export class Sandcovery {
   async req(method, path, body) {
     const headers = { 'content-type': 'application/json' };
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`;
-    const res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    let res;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+        if (res.status >= 502 && res.status <= 504 && attempt < 3) throw new Error(`gateway ${res.status}`);
+        break;
+      } catch (e) {
+        if (attempt >= 3 || method === 'POST' && path === '/sandboxes') throw e; // never double-create
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+      }
+    }
     const text = await res.text();
     let json;
     try { json = text ? JSON.parse(text) : {}; } catch { json = { raw: text }; }

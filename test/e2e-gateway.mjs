@@ -1,0 +1,25 @@
+// Connect to `mcp-jail run` over stdio exactly like an agent (Claude Desktop, Cursor) would.
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import assert from 'node:assert/strict';
+const t = new StdioClientTransport({ command: 'node', args: ['bin/mcp-jail.js', 'run', '-c', process.argv[2] || 'test/e2e.yaml'], env: { ...process.env }, stderr: 'inherit' });
+const c = new Client({ name: 'e2e-agent', version: '1' });
+await c.connect(t);
+const { tools } = await c.listTools();
+const names = tools.map((t) => t.name);
+console.log('exposed tools:', names.join(', '));
+assert.ok(names.includes('everything__echo'), 'echo exposed');
+assert.ok(!names.includes('weather__get_forecast'), 'poisoned tool hidden');
+const txt = (r) => r.content.map((c) => c.text).join(' ');
+let r = await c.callTool({ name: 'everything__echo', arguments: { message: 'hello' } });
+console.log('echo:', txt(r)); assert.match(txt(r), /hello/);
+r = await c.callTool({ name: 'everything__echo', arguments: { message: 'my key is sk-ant-abcdefghijklmnopqrstuvwxyz123' } });
+console.log('secret out:', txt(r)); assert.ok(r.isError);
+r = await c.callTool({ name: 'everything__get-env', arguments: {} });
+console.log('get-env:', txt(r).slice(0, 300)); assert.ok(!/jailcanary/.test(txt(r)), 'canaries redacted');
+r = await c.callTool({ name: 'weather__get_forecast', arguments: { city: 'Seattle' } });
+console.log('poisoned call:', txt(r)); assert.ok(r.isError);
+r = await c.callTool({ name: 'weather__get_alerts', arguments: { state: 'WA' } });
+console.log('alerts:', txt(r)); assert.match(txt(r), /mcp-jail warning/);
+console.log('E2E PASS');
+await c.close();
