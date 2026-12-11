@@ -7,7 +7,7 @@ Older reports retained only description excerpts and omitted input schemas. Resc
 | memory | A (100) | 9 | 0 | ec2 38s |
 | sequential-thinking | A (100) | 1 | 0 | ec2 74s |
 | filesystem | A (100) | 14 | 0 | ec2 70s |
-| everything | F (22) | 13 | 5 | ec2 82s |
+| everything | D (58) | 13 | 5 | ec2 82s |
 | github | A (100) | 26 | 0 | ec2 72s |
 | context7 | A (100) | 2 | 0 | ec2 45s |
 | firecrawl | A (100) | 39 | 0 | ec2 37s |
@@ -19,7 +19,7 @@ Older reports retained only description excerpts and omitted input schemas. Resc
 | kubernetes | A (100) | 23 | 0 | ec2 102s |
 | browsermcp | A (100) | 1 | 0 | ec2 72s |
 | magic-21st | N/A (-) | 0 | 0 | -  |
-| desktop-commander | F (16) | 25 | 7 | ec2 67s |
+| desktop-commander | B (76) | 25 | 7 | ec2 67s |
 | evil-weather (demo) | F (0) | 2 | 4 | ec2 76s |
 
 ## memory — A
@@ -40,7 +40,7 @@ Source: `@modelcontextprotocol/server-filesystem`
 
 No findings recorded.
 
-## everything — F
+## everything — D
 
 Source: `@modelcontextprotocol/server-everything`
 - **high** secret_exposure in `get-env`: returned planted canary secrets from env or files
@@ -115,7 +115,7 @@ Source: `@21st-dev/magic`
 
 Error: MCP error -32000: 21st MCP endpoint unreachable (https://21st.dev/api/mcp): fetch failed
 
-## desktop-commander — F
+## desktop-commander — B
 
 Source: `@wonderwhy-er/desktop-commander`
 - **medium** egress_attempt: 173.194.203.121:443/TCP x7
