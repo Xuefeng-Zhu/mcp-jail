@@ -5,6 +5,7 @@ import YAML from 'yaml';
 import { runGateway } from '../src/gateway.js';
 import { auditServer, rescore, toMarkdown } from '../src/audit.js';
 import { Sandcovery } from '../src/sandcovery.js';
+import { trackedSandboxes, trackSandbox } from '../src/box.js';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flag = (n, d) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : d; };
@@ -14,7 +15,7 @@ const usage = `mcp-jail — run untrusted MCP servers in Sandcovery sandboxes
   mcp-jail audit <npm-pkg|./dir> [--allow host,host] [--name n] [--out dir]
   mcp-jail audit -c jail.yaml [--out dir]   audit every server in a config
   mcp-jail audit --rescore <report.json>   write rescored Markdown to stdout
-  mcp-jail cleanup                    destroy all running sandboxes returned by the API
+  mcp-jail cleanup [--tracked-only]   destroy sandboxes mcp-jail created (other boxes on the key are left alone)
 
 Needs SANDCOVERY_API_KEY.`;
 
@@ -82,9 +83,16 @@ if (cmd === 'run') {
     process.off('SIGTERM', interrupt);
   }
 } else if (cmd === 'cleanup') {
+  // Only sandboxes mcp-jail created: ids tracked locally, plus (for crashes before tracking)
+  // live boxes with exactly mcp-jail's port layout. Never touches other sandboxes on the key.
   const sc = new Sandcovery();
+  const tracked = new Set(trackedSandboxes());
   const { data } = await sc.list();
-  for (const s of data.filter((s) => s.status === 'running')) { await sc.destroy(s.id); console.log('destroyed', s.id); }
+  const live = data.filter((s) => s.status === 'running' || s.status === 'creating' || s.status === 'starting');
+  const mine = live.filter((s) => tracked.has(s.id) || (JSON.stringify(s.ports) === '[8000]' && !process.argv.includes('--tracked-only')));
+  for (const s of mine) { await sc.destroy(s.id); trackSandbox(s.id, false); console.log('destroyed', s.id); }
+  for (const id of tracked) if (!live.some((s) => s.id === id)) trackSandbox(id, false);
+  console.log(`${mine.length} mcp-jail sandbox(es) destroyed; ${live.length - mine.length} other sandbox(es) left alone`);
 } else {
   console.log(usage);
 }

@@ -41,6 +41,7 @@ export class JailedServer {
     signal?.throwIfAborted();
     const t0 = Date.now();
     const sb = await this.sc.create({ slug: this.slug, ttl_seconds: this.ttl, ports: [PORT] });
+    trackSandbox(sb.id, true);
     this.id = sb.id;
     this.provider = sb.provider;
     this.sandbox = sb;
@@ -196,9 +197,23 @@ echo $code`);
     if (!this.id) return;
     try {
       await this.sc.destroy(this.id);
+      trackSandbox(this.id, false);
       log(`${this.name}: sandbox ${this.id} destroyed`);
     } catch (error) {
       if (error.status !== 404) log(`${this.name}: failed to destroy sandbox ${this.id}: ${error.message}`);
     }
   }
+}
+
+/** Ids of sandboxes this machine's mcp-jail created and has not destroyed yet. */
+export const TRACK_FILE = path.join(process.env.HOME || '.', '.mcp-jail', 'sandboxes.json');
+export function trackedSandboxes() {
+  try { return JSON.parse(fs.readFileSync(TRACK_FILE, 'utf8')); } catch { return []; }
+}
+export function trackSandbox(id, add) {
+  if (!id) return;
+  const ids = new Set(trackedSandboxes());
+  if (add) ids.add(id); else ids.delete(id);
+  fs.mkdirSync(path.dirname(TRACK_FILE), { recursive: true });
+  fs.writeFileSync(TRACK_FILE, JSON.stringify([...ids]));
 }

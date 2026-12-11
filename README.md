@@ -92,7 +92,7 @@ servers:
     local: ./examples/evil-weather
 ```
 
-Other commands: `audit --rescore report.json` re-grades a saved report with the current policy, and `cleanup` destroys every running sandbox on the key.
+Other commands: `audit --rescore report.json` re-grades a saved report with the current policy, and `cleanup` destroys only the sandboxes mcp-jail created (tracked in `~/.mcp-jail/sandboxes.json`, plus untracked live boxes with its port layout; `--tracked-only` skips those). Other sandboxes on the same key are left alone.
 
 ## Tests
 
@@ -106,7 +106,6 @@ node test/e2e-gateway.mjs        # live: boots 3 servers in Sandcovery and drive
 - Package install runs with network before the jail is applied; the jail covers runtime.
 - Allowlisting is by resolved IP, and DNS is allowed, so DNS tunnelling is not blocked.
 - Detection of poisoning, secrets and injection is pattern based.
-- `cleanup` acts on every sandbox the API key can see; use a dedicated key.
 
 See `DESIGN.md` and `REVIEW.md` for details.
 

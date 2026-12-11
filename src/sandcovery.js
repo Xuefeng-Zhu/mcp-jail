@@ -24,7 +24,7 @@ export class Sandcovery {
         res = await fetch(BASE + path, {
           method, headers,
           body: body === undefined ? undefined : JSON.stringify(body),
-          signal: AbortSignal.timeout((body?.timeout_seconds ?? 30) * 1000 + 5000),
+          signal: AbortSignal.timeout(creating ? 120_000 : (body?.timeout_seconds ?? 30) * 1000 + 5000),
         });
         if (res.status >= 502 && res.status <= 504 && attempt < 3 && !creating) throw new Error(`gateway ${res.status}`);
         break;
