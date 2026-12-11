@@ -68,7 +68,7 @@ export async function auditServer(spec, opts = {}) {
       report.tools.push(row);
     }
     // give background exfil attempts a moment to show up
-    await delay(3000, undefined, { signal });
+    await delay(6000, undefined, { signal });
     const egress = await s.egressAttempts();
     report.blocked_egress = egress;
     for (const e of egress) {

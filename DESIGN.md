@@ -21,5 +21,3 @@ One-liner: run any untrusted MCP server inside a throwaway Sandcovery sandbox wi
 5. `mcp-jail audit <pkg>`: boot in deny_all, list tools, run fuzz/canary calls (planted fake secret canary in env/files; detect if it appears in outbound attempts or results), check egress attempts, emit report card (A–F) + JSON. Batch-audit servers from Wellknown directory -> leaderboard page.
 6. Demo web page: report cards + live call log.
 
-## Status
-- Dec 11 14:15 PST: waiting on Sandcovery API key (browser session `sandcovery`).

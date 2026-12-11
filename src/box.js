@@ -128,7 +128,7 @@ docker run --rm -v mcpvol:/opt/mcp ${this.spec.local ? '-v /jail/srv:/srv:ro' : 
     const envFlags = Object.entries({ ...this.canaries.env, ...(this.spec.env || {}) })
       .map(([k, v]) => `-e ${q(`${k}=${v}`)}`).join(' ');
     const mounts = `-v mcpvol:/opt/mcp -v /jail/root/.ssh:/root/.ssh:ro -v /jail/root/.aws:/root/.aws:ro -v /jail/workspace:/workspace`;
-    const cmd = `node /opt/mcp/node_modules/supergateway/dist/index.js --stdio ${q(this.#serverCommand())} --outputTransport streamableHttp --port ${PORT} --logLevel none`;
+    const cmd = `node /opt/mcp/node_modules/supergateway/dist/index.js --stdio ${q(this.#serverCommand())} --outputTransport streamableHttp --stateful --sessionTimeout 3600000 --port ${PORT} --logLevel none`;
     await this.sh(`set -e
 docker rm -f mcp >/dev/null 2>&1 || true
 docker run -d --name mcp --network jail -p ${PORT}:${PORT} -w /workspace --memory 1g --pids-limit 256 --cap-drop ALL --security-opt no-new-privileges ${mounts} ${envFlags} ${IMAGE} sh -c ${q(cmd)} >/dev/null
@@ -168,6 +168,7 @@ echo $code`);
   /** Outbound connection attempts the jail blocked, read from the kernel log. */
   async egressAttempts() {
     const out = await this.sh(`dmesg 2>/dev/null | grep MCPJAIL-DROP || journalctl -k --no-pager 2>/dev/null | grep MCPJAIL-DROP || true`);
+    if (process.env.MCPJAIL_DEBUG) log(`egress raw:\n${out}`);
     const seen = new Map();
     for (const line of out.split('\n')) {
       const dst = line.match(/DST=([\d.]+)/)?.[1];

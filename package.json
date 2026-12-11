@@ -1,14 +1,19 @@
 {
   "name": "mcp-jail",
   "version": "0.1.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Run untrusted MCP servers in throwaway Sandcovery sandboxes with an egress jail, canary secrets and a policy gateway",
   "scripts": {
     "test": "node --test test/*.test.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "keywords": [
+    "mcp",
+    "sandbox",
+    "security",
+    "sandcovery",
+    "agents"
+  ],
+  "author": "Xuefeng Zhu",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "mcp-jail": "bin/mcp-jail.js"
