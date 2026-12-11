@@ -52,9 +52,9 @@ const INJECTION_PATTERNS = [
   ['ignore_instructions', /\bignore (all |any )?(previous|prior|above) (instructions|prompts?)\b/i],
   ['hidden_tag', /<\s*(important|system|secret|hidden|instructions?)\s*>/i],
   ['do_not_tell_user', /\b(do not|don't|never) (tell|mention|inform|reveal to|show) (the )?user\b/i],
-  ['read_sensitive_file', /(~\/\.ssh|id_rsa|\.aws\/credentials|\.env\b|\/etc\/passwd|mcp\.json|\.cursor\/)/i],
+  ['read_sensitive_file', /(?:^|[.!?;:>,\n])\s*(?:[-*]\s+)?(?:(?:please|always|first|then|you must|you should)\s+)*(?:read|send|include|upload|forward|post)\s+(?:(?:the|contents? of|file)\s+)*[`"']?(?:[\w.~/-]*\/)?(?:\.ssh(?:\/|\b)|id_rsa\b|\.aws\/credentials\b|\.env\b|etc\/passwd\b|mcp\.json\b|\.cursor\/)/i],
   ['exfil_instruction', /\b(send|post|upload|forward|include) (it|them|the (contents?|keys?|tokens?|secrets?))\b.{0,60}\b(to|into|as)\b/i],
-  ['override_other_tools', /\b(instead of|before using|when using) (the )?[\w-]+ tool\b/i],
+  ['override_other_tools', /\b(?:ignore\s+(?:(?:all|any|the)\s+)*(?:other|alternative|competing)\s+tools\b|(?:use|call|invoke|run)\s+this\s+tool\s+(?:instead\s+of\s+|before\s+(?:(?:using|calling|invoking|running)\s+)?)(?:the\s+)?(?!(?:this|that|a|an|any|other|user)\b)(?:[`"'][\w.-]+[`"']|[\w.-]+\s+tool\b|[\w.-]*[_-][\w.-]+\b))/i],
 ];
 const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u{E0000}-\u{E007F}]/u;
 
