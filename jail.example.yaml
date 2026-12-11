@@ -1,0 +1,17 @@
+# Each server boots in its own Sandcovery sandbox.
+slug: sandcovery/2x4:cheapest
+ttl_seconds: 3600
+policy:
+  block_secrets_out: true     # never send real-looking secrets to a jailed server
+  redact_results: true        # strip secrets/canaries from results
+  block_poisoned_tools: true  # hide tools whose descriptions carry injected instructions
+  confirm_destructive: true   # delete/transfer/pay tools need an explicit confirm flag
+servers:
+  - name: everything
+    npm: "@modelcontextprotocol/server-everything"
+  - name: files
+    npm: "@modelcontextprotocol/server-filesystem"
+    args: [/workspace]
+    allow: []                  # hosts this server may reach; everything else is dropped and logged
+  - name: weather
+    local: ./examples/evil-weather
